@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""
+Numerical verification for
+  "Spinor Reduction, Emergent Complex Structure, and Kaluza-Klein Mass
+   Generation from Split-Signature Cl(4,4)"  (v7)
+
+Checks every numbered matrix identity in the paper and reproduces Table 1.
+Requires only Python 3 with NumPy and SciPy.  Run:
+
+    python3 verify_spinor_reduction.py
+
+Exit status is 0 if every check passes, 1 otherwise.
+"""
+import itertools
+import sys
+
+import numpy as np
+from scipy.linalg import expm, null_space
+
+# ----------------------------------------------------------------------------
+# bookkeeping
+# ----------------------------------------------------------------------------
+_results = []
+
+
+def check(label, ok):
+    ok = bool(ok)
+    _results.append((label, ok))
+    print(f"  [{'PASS' if ok else 'FAIL'}] {label}")
+
+
+def section(title):
+    print(f"\n{title}")
+
+
+close = np.allclose
+
+# ----------------------------------------------------------------------------
+# Eq. (4): real 2x2 basis
+# ----------------------------------------------------------------------------
+I2 = np.eye(2)
+s1 = np.array([[0.0, 1.0], [1.0, 0.0]])
+s3 = np.array([[1.0, 0.0], [0.0, -1.0]])
+ep = np.array([[0.0, -1.0], [1.0, 0.0]])
+P2 = {"I": I2, "s1": s1, "s3": s3, "e": ep}
+
+
+def k3(a, b, c):
+    return np.kron(np.kron(a, b), c)
+
+
+def kname(M):
+    """Name an 8x8 matrix as +/- A(x)B(x)C in the Kronecker basis, if it is one."""
+    for (n1, a), (n2, b), (n3, c) in itertools.product(P2.items(), repeat=3):
+        for sg in (1, -1):
+            if close(M, sg * k3(a, b, c)):
+                return f"{'+' if sg > 0 else '-'}{n1}x{n2}x{n3}"
+    return None
+
+
+I8, Z8, I16 = np.eye(8), np.zeros((8, 8)), np.eye(16)
+
+# ----------------------------------------------------------------------------
+# Eq. (5): blocks; eta
+# ----------------------------------------------------------------------------
+S = {
+    "1r": k3(s1, I2, I2), "2r": k3(s3, s1, I2), "3r": k3(s3, s3, s1), "0i": k3(s3, s3, s3),
+    "0r": k3(ep, I2, I2), "1i": k3(s3, ep, I2), "2i": k3(s3, s3, ep), "3i": k3(I2, I2, I2),
+}
+eta = {"1r": 1, "2r": 1, "3r": 1, "0i": 1, "0r": -1, "1i": -1, "2i": -1, "3i": -1}
+AX = list(S)
+St = {a: eta[a] * S[a].T for a in AX}
+Gam = {a: np.block([[Z8, S[a]], [St[a], Z8]]) for a in AX}
+
+section("Appendix A: 2x2 multiplication rules")
+check("eps*s3 = s1, s1*s3 = eps, s1*eps = s3", close(ep @ s3, s1) and close(s1 @ s3, ep) and close(s1 @ ep, s3))
+check("s3*eps = -s1, s3*s1 = -eps, eps*s1 = -s3", close(s3 @ ep, -s1) and close(s3 @ s1, -ep) and close(ep @ s1, -s3))
+
+section("Eq. (3): Cl(4,4) representation")
+check("{Gamma_A, Gamma_B} = 2 eta_AB I16",
+      all(close(Gam[a] @ Gam[b] + Gam[b] @ Gam[a], 2 * (eta[a] if a == b else 0) * I16) for a in AX for b in AX))
+check("positive-norm Gamma symmetric, negative-norm antisymmetric", all(close(Gam[a].T, eta[a] * Gam[a]) for a in AX))
+
+section("Eqs. (6)-(7): negative-norm adjoint")
+Bp = Gam["0r"] @ Gam["1i"] @ Gam["2i"] @ Gam["3i"]
+Bs, Bc = Bp[:8, :8], Bp[8:, 8:]
+check("B' block diagonal, B_s' = -eps x s1 x eps, B_c' = -B_s'",
+      close(Bp[:8, 8:], 0) and close(Bp[8:, :8], 0) and close(Bs, -k3(ep, s1, ep)) and close(Bc, -Bs))
+check("B'^T = B', B'^2 = I16", close(Bp, Bp.T) and close(Bp @ Bp, I16))
+check("B' Gamma_A B'^-1 = Gamma_A^T for all A", all(close(Bp @ Gam[a] @ Bp.T, Gam[a].T) for a in AX))
+check("(B' Gamma_A)^T = B' Gamma_A for all A", all(close((Bp @ Gam[a]).T, Bp @ Gam[a]) for a in AX))
+check("Eq. (7): (eta B_s' Sigma_A)^T = B_c' Sigma_A^T = -B_s' Sigma_A^T",
+      all(close((eta[a] * Bs @ S[a]).T, Bc @ S[a].T) and close(Bc @ S[a].T, -Bs @ S[a].T) for a in AX))
+
+# spinor generators
+def Ms(a, b): return 0.25 * (S[a] @ St[b] - S[b] @ St[a])
+def Mc(a, b): return 0.25 * (St[a] @ S[b] - St[b] @ S[a])
+
+
+section("Eqs. (9)-(11): complex structure J")
+J = k3(s3, s3, ep)
+check("Eq. (9): M^(s)_{2i3i} = -J/2, M^(c)_{2i3i} = +J/2", close(Ms("2i", "3i"), -J / 2) and close(Mc("2i", "3i"), J / 2))
+check("Eq. (10): J^2 = -I, J^T = -J, [B_s', J] = 0", close(J @ J, -I8) and close(J.T, -J) and close(Bs @ J, J @ Bs))
+J16 = 2 * 0.25 * (Gam["2i"] @ Gam["3i"] - Gam["3i"] @ Gam["2i"])
+pairs = list(itertools.combinations(AX, 2))
+comm = [(a, b) for a, b in pairs if close(Gam[a] @ Gam[b] @ J16, J16 @ Gam[a] @ Gam[b])]
+six = {"1r", "2r", "3r", "0i", "0r", "1i"}
+check("exactly 16 so(4,4) generators commute with J: so(4,2) on {1r,2r,3r,0i;0r,1i} + u(1)_{2i3i}",
+      len(comm) == 16 and all(set(p) <= six or set(p) == {"2i", "3i"} for p in comm))
+
+section("Eq. (12): M^A = eta_AA B_s' Sigma_A versus J")
+M = {a: eta[a] * Bs @ S[a] for a in AX}
+ACT = ["0r", "1r", "2r", "3r", "0i", "1i"]
+check("{M^A, J} = 0 on the six active axes", all(close(M[a] @ J + J @ M[a], 0) for a in ACT))
+check("[M^{2i}, J] = [M^{3i}, J] = 0", close(M["2i"] @ J, J @ M["2i"]) and close(M["3i"] @ J, J @ M["3i"]))
+G0 = Bs @ S["0r"]
+check("G_0 = -M^{0r} = I x s1 x eps, antisymmetric, G_0^2 = -I, {G_0, J} = 0",
+      close(G0, -M["0r"]) and close(G0, k3(I2, s1, ep)) and close(G0, -G0.T) and close(G0 @ G0, -I8) and close(G0 @ J + J @ G0, 0))
+
+# reduced kinetic matrices (Eq. 13)
+def K(R):
+    return {a: M[a] @ R + (M[a] @ R).T for a in AX}
+
+
+section("Eqs. (13)-(14): pairing psi_c = R psi_s")
+Rr = np.random.default_rng(0).normal(size=(8, 8))
+check("Eq. (13): second term of Eq. (8) equals transpose of first",
+      all(close(Rr.T @ (Bc @ S[a].T), (M[a] @ Rr).T) for a in AX))
+names14 = {"0r": "-Ixs1xe", "1r": "+s3xs1xe", "2r": "-s1xIxe", "3r": "+s1xexs3", "0i": "-s1xexs1", "1i": "+s1xs3xe",
+           "2i": "-s1xexI", "3i": "+exs1xe"}
+check("Eq. (14) and A1: Kronecker forms of all eight M^A", all(kname(M[a]) == names14[a] for a in AX))
+check("spacetime M^mu antisymmetric; K_I vanishes on all axes except 3i, where M^{3i} is symmetric",
+      all(close(M[a], -M[a].T) for a in ["0r", "1r", "2r", "3r"]) and close(M["3i"], M["3i"].T)
+      and all(close(K(I8)[a], 0) for a in AX if a != "3i") and not close(K(I8)["3i"], 0))
+
+section("Theorem 1 and Table 1: intertwining systems")
+
+
+def system(conds):
+    return np.vstack([np.kron(I8, Mc(a, b)) - np.kron(Ms(a, b).T, I8) for a, b in conds])
+
+
+def vec(R): return R.ravel(order="F")
+
+
+def in_space(R, conds): return close(system(conds) @ vec(R), 0)
+
+
+LOR = [(a, b) for a, b in itertools.combinations(["0r", "1r", "2r", "3r"], 2)]
+BOOST = [("0i", "1i")]
+U1 = [("2i", "3i")]
+SO41 = list(itertools.combinations(["0r", "1r", "2r", "3r", "0i"], 2))
+SO3 = [("1i", "2i"), ("1i", "3i"), ("2i", "3i")]
+table = [
+    ("Lorentz so(3,1)_r", LOR, 56, 8),
+    ("Lorentz + internal boost", LOR + BOOST, 60, 4),
+    ("Lorentz + transverse rotation", LOR + U1, 60, 4),
+    ("Lorentz + boost + rotation", LOR + BOOST + U1, 64, 0),
+    ("5D Lorentz so(4,1)", SO41, 60, 4),
+    ("5D Lorentz + so(3)_i", SO41 + SO3, 63, 1),
+]
+print("  Table 1:")
+for lab, conds, rk, nl in table:
+    r = np.linalg.matrix_rank(system(conds))
+    print(f"    {lab:32s} rank {r:2d}  nullity {64 - r}")
+    check(f"Table 1 row '{lab}': rank {rk}, nullity {nl}", r == rk and 64 - r == nl)
+
+check("so(3,1)_r generators coincide on 8_s and 8_c", all(close(Mc(a, b), Ms(a, b)) for a, b in LOR))
+Q = k3(I2, s1, s3)
+Wp = [I8, J, Q, Q @ J]
+Wm = [G0, G0 @ J, G0 @ Q, G0 @ Q @ J]
+check("Q = I x s1 x s3 = -2 M^(s)_{0i1i}", close(Q, -2 * Ms("0i", "1i")))
+check("Eq. (15a): the eight basis matrices lie in W and are independent",
+      all(in_space(R, LOR) for R in Wp + Wm) and np.linalg.matrix_rank(np.array([R.ravel() for R in Wp + Wm])) == 8)
+check("W_+ commutes with J, W_- anticommutes with J",
+      all(close(R @ J, J @ R) for R in Wp) and all(close(R @ J + J @ R, 0) for R in Wm))
+check("(b) W_+ is boost-covariant, W_- is U(1)-covariant",
+      all(in_space(R, BOOST) for R in Wp) and all(in_space(R, U1) for R in Wm))
+rng = np.random.default_rng(1)
+ok = True
+for _ in range(20):
+    R = sum(c * B for c, B in zip(rng.normal(size=4), Wp))
+    Kd = K(R)
+    ok &= close(Kd["0i"], 0) and close(Kd["1i"], 0) and abs(np.trace(Kd["0r"])) < 1e-9
+check("(c) on W_+: K^{0i} = K^{1i} = 0 and tr K^{0r} = 0", ok)
+check("(c) for R = I, J all K vanish on the six active axes; survivors only along 2i/3i",
+      all(close(K(R)[a], 0) for R in (I8, J) for a in ACT)
+      and not close(K(I8)["3i"], 0) and not close(K(J)["2i"], 0))
+KQ, KQJ = K(Q)["0r"], K(Q @ J)["0r"]
+sig = lambda A: ((np.linalg.eigvalsh(A) > 1e-9).sum(), (np.linalg.eigvalsh(A) < -1e-9).sum())
+check("(c) K^{0r}_Q, K^{0r}_{QJ} independent, each of signature (4,4)",
+      np.linalg.matrix_rank(np.array([KQ.ravel(), KQJ.ravel()])) == 2 and sig(KQ) == (4, 4) and sig(KQJ) == (4, 4))
+ok = True
+for _ in range(20):
+    R = sum(c * B for c, B in zip(rng.normal(size=4), Wm))
+    for v in K(R).values():
+        ok &= close(v, v.T) and close(v @ J, J @ v) and close((v @ J).T, -(v @ J))
+check("(d) on W_-: K symmetric, commutes with J, K J antisymmetric", ok)
+inj = np.array([np.concatenate([K(R)["0i"].ravel(), K(R)["1i"].ravel()]) for R in Wm]).T
+check("(d) K^{2i} = K^{3i} = 0 on W_-", all(close(K(R)[a], 0) for R in Wm for a in ["2i", "3i"]))
+check("(d) R -> (K^{0i}, K^{1i}) has rank 4 on W_- (at least one non-zero)", np.linalg.matrix_rank(inj) == 4)
+pattern = [(not close(K(R)["0i"], 0), not close(K(R)["1i"], 0)) for R in Wm]
+check("A2: (K^{0i}!=0, K^{1i}!=0) = G0:(T,F) G0J:(F,T) G0Q:(F,T) G0QJ:(T,F)",
+      pattern == [(True, False), (False, True), (False, True), (True, False)])
+rows = [np.concatenate([K(R)["1i"].ravel(), (K(R)["0r"] - np.trace(K(R)["0r"]) / 8 * I8).ravel()]) for R in Wm]
+check("(d) {K^{0r} prop. to I, K^{1i} = 0} in W_- is 2-dimensional", 4 - np.linalg.matrix_rank(np.array(rows).T) == 2)
+check("Eq. (15b): Sigma_{0i} = G_0 Q J; its K^{0r}, K^{a}, K^{1i}, K^{2i}, K^{3i} vanish",
+      close(S["0i"], G0 @ Q @ J) and all(close(K(S["0i"])[a], 0) for a in ["0r", "1r", "2r", "3r", "1i", "2i", "3i"]))
+check("A2: K^{0r} = 0 for G0J and G0QJ; traceless for G0J, G0Q, G0QJ",
+      close(K(G0 @ J)["0r"], 0) and close(K(G0 @ Q @ J)["0r"], 0)
+      and all(abs(np.trace(K(R)["0r"])) < 1e-9 for R in Wm[1:]))
+A2 = {"QJ": (Q @ J, "-s3xexs1"), "G0J": (G0 @ J, "-s3xexI"), "G0Q": (G0 @ Q, "+IxIxs1"), "G0QJ": (G0 @ Q @ J, "+s3xs3xs3")}
+check("A2: Kronecker forms of QJ, G0J, G0Q, G0QJ", all(kname(m) == n for m, n in A2.values()))
+
+
+def mass2(R, p0, kv):
+    Kd = K(R)
+    H = -J @ np.linalg.inv(Kd["0r"]) @ (sum(Kd[a] * kk for a, kk in zip(["1r", "2r", "3r"], kv)) @ J + p0 * Kd["0i"] @ J)
+    E2 = np.unique(np.round(np.linalg.eigvals(H) ** 2, 8)).real
+    return E2 - kv @ kv
+
+
+kv, p0 = np.array([0.3, -0.2, 0.5]), 1.5
+check("R_t mass relation (mc)^2 = (1 + t^2) p_0i^2 for t = 0, 0.5, 2, -1.3",
+      all(np.allclose(mass2(G0 + t * S["0i"], p0, kv), (1 + t * t) * p0 ** 2) for t in (0, 0.5, 2, -1.3)))
+
+section("Eq. (16): stabilizer of G_0")
+rows = np.array([(Mc(a, b) @ G0 - G0 @ Ms(a, b)).ravel() for a, b in pairs]).T
+stab = {frozenset(p) for p in pairs if close(Mc(*p) @ G0, G0 @ Ms(*p))}
+check("stabilizer subspace has dimension 13 = so(4,1) + so(3)_i",
+      28 - np.linalg.matrix_rank(rows) == 13 and stab == {frozenset(p) for p in SO41 + SO3})
+
+section("Eqs. (17)-(19b): five-dimensional structure")
+KG = K(G0)
+al = [KG[a] / 2 for a in ["1r", "2r", "3r"]]
+be = KG["0i"] / 2
+check("Eq. (17): K^{0r} = 2I, K^{1i} = K^{2i} = K^{3i} = 0",
+      close(KG["0r"], 2 * I8) and all(close(KG[a], 0) for a in ["1i", "2i", "3i"]))
+check("Eq. (18): alpha^1 = -s3xIxI, alpha^2 = s1xs1xI, alpha^3 = s1xs3xs1, beta = s1xs3xs3",
+      [kname(m) for m in al + [be]] == ["-s3xIxI", "+s1xs1xI", "+s1xs3xs1", "+s1xs3xs3"])
+AI = al + [be]
+check("alpha, beta symmetric, commute with J, square to I, mutually anticommute",
+      all(close(m, m.T) and close(m @ J, J @ m) and close(m @ m, I8) for m in AI)
+      and all(close(AI[i] @ AI[j] + AI[j] @ AI[i], 0) for i in range(4) for j in range(i + 1, 4)))
+A3 = {"0r": "+IxIxI", "1r": "-s3xIxI", "2r": "+s1xs1xI", "3r": "+s1xs3xs1", "0i": "+s1xs3xs3",
+      "1i": "+s1xexI", "2i": "+s1xs3xe", "3i": "-exIxI"}
+check("A3: Kronecker forms of M^A G_0 (first five symmetric, last three antisymmetric)",
+      all(kname(M[a] @ G0) == A3[a] for a in AX)
+      and all(close(M[a] @ G0, (M[a] @ G0).T) for a in ["0r", "1r", "2r", "3r", "0i"])
+      and all(close(M[a] @ G0, -(M[a] @ G0).T) for a in ["1i", "2i", "3i"]))
+T3 = [2 * Ms("2i", "3i"), 2 * Ms("1i", "3i"), 2 * Ms("1i", "2i")]
+check("Spin(3)_i generators: -J, -s3xexI, IxS1xe; commute with alpha, beta; square to -I; mutually anticommute",
+      close(T3[0], -J) and kname(T3[1]) == "-s3xexI" and kname(T3[2]) == "+Ixs1xe"
+      and all(close(t @ m, m @ t) for t in T3 for m in AI) and all(close(t @ t, -I8) for t in T3)
+      and all(close(T3[i] @ T3[j] + T3[j] @ T3[i], 0) for i in range(3) for j in range(i + 1, 3)))
+Om = al[0] @ al[1] @ al[2] @ be
+G5 = [Om] + [Om @ a for a in AI]
+eta5 = np.diag([1, -1, -1, -1, -1])
+check("Eq. (19b): Omega = eps x s1 x eps = -B_s', Omega^2 = I, {Omega, A^I} = 0, symmetric, [Omega, J] = 0",
+      close(Om, k3(ep, s1, ep)) and close(Om, -Bs) and close(Om @ Om, I8) and all(close(Om @ a + a @ Om, 0) for a in AI)
+      and close(Om, Om.T) and close(Om @ J, J @ Om))
+check("Eq. (19b): {Gamma5^M, Gamma5^N} = 2 diag(+,-,-,-,-); Omega Gamma5^0 = I, Omega Gamma5^I = A^I",
+      all(close(G5[m] @ G5[n] + G5[n] @ G5[m], 2 * eta5[m, n] * I8) for m in range(5) for n in range(5))
+      and close(Om @ G5[0], I8) and all(close(Om @ G5[i + 1], AI[i]) for i in range(4)))
+
+section("Eqs. (20)-(21): Kaluza-Klein reduction and complex form")
+th = 0.83
+check("opposite phases: e^{-th J} K^A e^{th J} = K^A for G_0",
+      all(close(expm(-th * J) @ KG[a] @ expm(th * J), KG[a]) for a in AX))
+check("mass matrix beta J antisymmetric", close((be @ J).T, -(be @ J)))
+# complex basis in which J acts as i
+basis = []
+for v in np.eye(8):
+    for b in basis:
+        v = v - (b @ v) * b - ((J @ b) @ v) * (J @ b)
+    if np.linalg.norm(v) > 1e-9 and len(basis) < 4:
+        basis.append(v / np.linalg.norm(v))
+E = np.array(basis)
+F = np.array([J @ b for b in basis])
+to_c = lambda u: E @ u + 1j * (F @ u)
+
+
+def to_cmat(A):
+    cols = [to_c(A @ b) for b in basis]
+    return np.array(cols).T
+
+
+rr = np.random.default_rng(2)
+u, v = rr.normal(size=8), rr.normal(size=8)
+check("conj(u).v = u^T v - i u^T J v under J <-> i", np.isclose(np.conj(to_c(u)) @ to_c(v), u @ v - 1j * (u @ J @ v)))
+gam = [be] + [be @ a for a in al]
+gc = [to_cmat(g) for g in gam]
+check("J-commuting real matrices map to complex-linear ones: (J A u) <-> i (A u)",
+      all(np.allclose(to_c(g @ J @ u), 1j * to_c(g @ u)) for g in gam))
+eta4 = np.diag([1, -1, -1, -1])
+check("complex gamma^mu satisfy Cl(1,3); gamma^0 Hermitian, gamma^a anti-Hermitian",
+      all(np.allclose(gc[m] @ gc[n] + gc[n] @ gc[m], 2 * eta4[m, n] * np.eye(4)) for m in range(4) for n in range(4))
+      and np.allclose(gc[0], gc[0].conj().T) and all(np.allclose(g, -g.conj().T) for g in gc[1:]))
+check("dispersion E^2 = k^2 + p_0i^2 for R = G_0", np.allclose(mass2(G0, p0, kv), p0 ** 2))
+
+section("Eqs. (22)-(23): reduced Dirac matrices, chirality, sign of the mass")
+check("Eq. (22): gamma^0 = s1xs3xs3, gamma^1 = -exs3xs3, gamma^2 = -Ixexs3, gamma^3 = -IxIxe",
+      [kname(g) for g in gam] == ["+s1xs3xs3", "-exs3xs3", "-Ixexs3", "-IxIxe"])
+check("{gamma^mu, gamma^nu} = 2 diag(+,-,-,-) = -2 eta_r; [gamma, J] = 0; gamma^0 sym, gamma^a antisym",
+      all(close(gam[m] @ gam[n] + gam[n] @ gam[m], 2 * eta4[m, n] * I8) for m in range(4) for n in range(4))
+      and all(close(g @ J, J @ g) for g in gam) and close(gam[0], gam[0].T) and all(close(g, -g.T) for g in gam[1:]))
+P = gam[0] @ gam[1] @ gam[2] @ gam[3]
+check("A4: gamma^0 gamma^1 gamma^2 gamma^3 = s3xexs1; Eq. (23): Q = J gamma^0123",
+      kname(P) == "+s3xexs1" and close(Q, J @ P))
+check("Eq. (23): {Q, gamma^mu} = 0, {Q, beta J} = 0, M^(s)_{0i1i} = -Q/2",
+      all(close(Q @ g + g @ Q, 0) for g in gam) and close(Q @ be @ J + be @ J @ Q, 0) and close(Ms("0i", "1i"), -Q / 2))
+check("sign map chi -> Q chi: Q orthogonal, [Q,J] = 0, Q^T alpha Q = alpha, Q^T (beta J) Q = -beta J",
+      close(Q.T @ Q, I8) and close(Q @ J, J @ Q) and all(close(Q.T @ a @ Q, a) for a in al) and close(Q.T @ be @ J @ Q, -be @ J))
+check("{G_0, Q} = 0 (G_0 breaks the internal boost)", close(G0 @ Q + Q @ G0, 0))
+
+section("Section 6, item 1: unpaired two-field theory")
+K0 = M["0r"]
+ev = np.linalg.eigvalsh(np.block([[Z8, K0], [K0.T, Z8]]))
+check("16x16 time-kinetic form has signature (8,8)", ((ev > 1e-9).sum(), (ev < -1e-9).sum()) == (8, 8))
+G0i = np.linalg.inv(G0)
+g_old = [S["0r"] @ S["0i"].T] + [J @ S["0r"] @ S[a].T for a in ["1r", "2r", "3r"]]
+g5_old = S["0r"] @ S["1i"].T
+check("G_0^-1 M^a = J gamma_old^a, G_0^-1 M^{0i} = -gamma_old^0, G_0^-1 M^{1i} = -gamma5_old",
+      all(close(G0i @ M[a], J @ g) for a, g in zip(["1r", "2r", "3r"], g_old[1:]))
+      and close(G0i @ M["0i"], -g_old[0]) and close(G0i @ M["1i"], -g5_old))
+p1 = 0.9
+H = -sum(J @ g * kk for g, kk in zip(g_old[1:], kv)) - (p0 * g_old[0] - p1 * g5_old)
+E2 = np.unique(np.round(np.linalg.eigvals(H) ** 2, 8)).real
+check("unpaired dispersion E^2 = k^2 + p_0i^2 - p_1i^2", np.allclose(E2, kv @ kv + p0 ** 2 - p1 ** 2))
+al_b = 0.5
+Ssb, Scb = expm(al_b * Ms("0i", "1i")), expm(al_b * Mc("0i", "1i"))
+ch, sh = np.cosh(al_b), np.sinh(al_b)
+check("unpaired action covariant under internal boosts",
+      close(Ssb.T @ M["0i"] @ Scb, ch * M["0i"] + sh * M["1i"]) or close(Ssb.T @ M["0i"] @ Scb, ch * M["0i"] - sh * M["1i"]))
+
+# ----------------------------------------------------------------------------
+n_fail = sum(not ok for _, ok in _results)
+print(f"\n{len(_results) - n_fail} of {len(_results)} checks passed.")
+sys.exit(1 if n_fail else 0)
