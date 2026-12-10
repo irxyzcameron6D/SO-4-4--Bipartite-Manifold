@@ -1,45 +1,51 @@
-# SO(4,4) Bipartite Manifold: Dual-Suite Computational Model
+# SO(4,4) Bipartite Manifold & Split-Signature Cl(4,4) Framework
 
-This repository hosts a computational physics toy model testing the **SO(4,4) Bipartite Manifold** framework. This model replaces traditional de Broglie matter waves with complex energy waves, mapping electromagnetism (charge) to the real coordinate space ($x_r$) and gravity (mass) to the imaginary coordinate space ($x_i$). 
+Mathematical derivations, symbolic/numerical verification scripts, and C++ simulation engines exploring an eight-dimensional split-signature bipartite manifold $\mathcal{M}^{4,4} \cong \mathbb{R}^{1,3} \oplus \mathbb{R}^{3,1}$.
 
-By replacing mathematical complex conjugates with a physical **coordinate trace plane**, this framework derives special relativity, Maxwell's equations, and galactic rotation curves purely from geometric boundary conditions and phase kinetics.
+## Repository Structure
 
-## 1. The Theoretical Framework
+* **`manuscript/`** — Manuscript files for *"Spinor Reduction, Emergent Complex Structure, and Kaluza–Klein Mass Generation from Split-Signature Cl(4,4)"* (`Spinor_Reduction_v7.docx` and LaTeX source).
 
-* **The Coordinate Trace Plane:** Rather than forcing imaginary components to cancel via standard complex conjugates, this model maps an active boundary plane separating the electromagnetic and gravitational manifolds.
-* **Hyperbolic Rapidity ($\phi$) & The Choke Point:** Relativistic limits are handled using rapidity. The mass-manifold coupling is governed by a velocity-dependent restrictor valve: $\text{sech}^2(\phi)$. 
-* **Annihilation Frames ($ds^2 = 0$):** As $v$ approaches $c$, the trace plane absolutely chokes off the mass manifold, physically forcing the spacetime interval to $0$ and transitioning the entity fully into a self-sustaining electromagnetic wave (photon).
+* **`verification/`** — Self-contained verification script (`verify_spinor_reduction.py`) reproducing all numbered matrix identities, Clifford anticommutators, pairing rank/nullity tables, and boost commutators in the manuscript.
 
-## 2. The Computational Engines
+* **`engine.cpp` / `micro_engine.cpp` / `lens_engine.cpp`** — C++ numerical solvers for galactic rotation curves, cosmological redshift, and weak gravitational lensing within the bipartite framework.
 
-### Microscopic Engine (micro_engine.cpp)
-Models the quantum baseline and electrodynamic phase shear.
-* **Electrostatic Residual Bias:** Calculates the $10^{-68}$ N base asymmetry at the Bohr radius.
-* **U(1) Phase-Shear:** Proves that classical magnetic fields are not a separate force, but the geometric curl generated as the mass/charge manifolds shear apart during acceleration.
+## Manuscript: Spinor Reduction from Split-Signature Cl(4,4) (`v7`)
 
-### Macroscopic Engine (engine.cpp)
-Models galactic rotation curves and relativistic environments without Dark Matter.
-* **Variable ISM Mass-Shells:** Calculates active gravitational mass based on $V \propto D^3$ expanding spheres of influence and $1/r^2$ density decay from the galactic core.
-* **Relativistic Decoupling:** Applies the $\text{sech}^2(\phi)$ restrictor valve to galactic scaling, demonstrating how active gravitational mass decouples in extreme velocity environments.
+### Summary of Core Results
 
-### Refractive Lens-Engine (lens_engine.cpp)
-Models gravity as an optical phase-shift rather than spacetime curvature.
-* **Trace Plane Density Gradient:** Maps the $x_i$ metric pressure of a central mass as a variable refractive index $n(r)$ upon the coordinate trace plane.
-* **Eddington Deflection:** Computationally derives the 1.75 arcsecond solar eclipse deflection of a photon traveling entirely within the $x_r$ manifold via Fermat's principle.
+1. **Real** $16 \times 16$ **Chiral Representation:** Explicit construction of $\mathrm{Cl}(4,4)$ with negative-norm adjoint $B' = \Gamma_{0_r}\Gamma_{1_i}\Gamma_{2_i}\Gamma_{3_i}$ yielding symmetric Grassmann kinetic operators $(B'\Gamma^A)^T = +B'\Gamma^A$ across all eight axes.
 
-## 3. Compiling and Running Locally
+2. **Emergent Complex Structure:** Transverse conjugate rotations define a canonical real complex structure $J = \sigma_3 \otimes \sigma_3 \otimes \varepsilon$ ($J^2 = -I_8$) commuting with $\mathfrak{so}(4,2)$ and assigning opposite $U(1)_{2_i 3_i}$ charges to $\mathbf{8}_s$ and $\mathbf{8}_c$.
 
-To test the engines on your local machine, clone the repository and compile using standard C++11 (or higher).
+3. **Lorentz-Covariant Pairing Classification (Theorem 1):** Constant pairings $\psi_c = R\psi_s$ decompose into $W = W_+ \oplus W_-$ ($J$-commuting vs. $J$-anticommuting). Covariance under $\mathrm{Spin}(4,1) \times \mathrm{Spin}(3)_i$ selects $R = G_0 \equiv B'_s \Sigma_{0_r}$ uniquely.
 
-**Run the Micro-Engine:**
-```bash
-g++ -std=c++11 micro_engine.cpp -o micro_engine
-./micro_engine
-Run the Macro-Engine:
-Bash
-g++ -std=c++11 engine.cpp -o engine
-./engine
-Run the Lens-Engine:
-Bash
-g++ -std=c++11 lens_engine.cpp -o lens_engine
-./lens_engine
+4. **Kaluza–Klein Mass Generation:** With $R = G_0$, the action reduces to a positive-definite 5D massless real Dirac action on $(ct_r, \mathbf{x}_r, ct_i)$ with $K^{0_r} = 2I_8$ and no derivatives along the extra timelike axes $x_i^{1,2,3}$. Compactifying the spacelike $ct_i$ circle yields the 4D massive Dirac action with $E^2 = (\mathbf{p}c)^2 + (mc^2)^2$ and no ghosts, tachyons, or compact timelike directions.
+
+5. **Internal-Boost No-Go (Proposition 2):** The internal $(ct_i, x_i^1)$ boost generator maps to the 4D chirality matrix $\gamma_5$, showing that internal-boost covariance forces $m = 0$ in any single-field reduction.
+
+### Running the Verification Script
+
+Requires Python 3 with `numpy`:
+
+```
+python3 verification/verify_spinor_reduction.py
+
+```
+
+## Compiling the C++ Simulation Engines (macOS / Linux)
+
+```
+g++ -O3 -std=c++17 engine.cpp -o engine
+g++ -O3 -std=c++17 micro_engine.cpp -o micro_engine
+g++ -O3 -std=c++17 lens_engine.cpp -o lens_engine
+
+```
+
+## Citation & Release Snapshot
+
+* **Repository:** `https://github.com/irxyzcameron6D/SO-4-4--Bipartite-Manifold`
+
+* **Manuscript Release Tag:** `spinor-reduction-v7`
+
+* **Author:** Don Cameron (Independent Researcher)
